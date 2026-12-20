@@ -1108,14 +1108,14 @@ const SPAWNS=[[0,0,-18],[0,0,18],[-18,0,0],[-18,0,-12],[-18,0,12],[18,0,-12],[12
 /* ===================== GORILLA NPCs ===================== */
 const NPAL=[{b:0x2f5bd8,f:0xcfd6e6,p:0x9aa3b5},{b:0xeeeaee,f:0xd8c6d0,p:0xffffff},{b:0x39d63a,f:0xc7d0bb,p:0xb9bdb0},{b:0x1e2a4a,f:0xd9d9dc,p:0x8d8d8d},
   {b:0x8a8a92,f:0xd5d0d4,p:0xb8b4b8},{b:0x5340b5,f:0xc9c4e8,p:0xaaa6d0},{b:0xe85aa8,f:0xf2d3e1,p:0xffffff},{b:0xf27d1d,f:0xffdfba,p:0xffffff}];
-const NG={}, NMATS=[];
+const NG={}, NMATS=[]; const NPC_K=.5;
 const WEAP={
-  pistol:{range:12,cd:[.8,1.3],dmg:7,spd:3.2,len:.4,burst:1},
-  rifle:{range:15,cd:[1.4,2],dmg:5,spd:2.8,len:.95,burst:3},
-  shotgun:{range:8,cd:[1.8,2.4],dmg:4,spd:3.4,len:.8,burst:1,pellets:6},
-  knife:{melee:true,dmg:12,spd:4.6,len:.4,cd:[.7,.9]},
-  bat:{melee:true,dmg:18,spd:4.1,len:.95,cd:[1,1.3]},
-  axe:{melee:true,dmg:26,spd:3.7,len:.9,cd:[1.2,1.5]}
+  pistol:{range:12,cd:[.9,1.4],dmg:.8,spd:3.2,len:.4,burst:1},
+  rifle:{range:15,cd:[1.5,2.2],dmg:.6,spd:2.8,len:.95,burst:3},
+  shotgun:{range:8,cd:[2,2.6],dmg:.4,spd:3.4,len:.8,burst:1,pellets:6},
+  knife:{melee:true,dmg:1.5,spd:4.6,len:.4,cd:[.7,.9]},
+  bat:{melee:true,dmg:2,spd:4.1,len:.95,cd:[1,1.3]},
+  axe:{melee:true,dmg:3,spd:3.7,len:.9,cd:[1.2,1.5]}
 };
 function npcInit(){
   const prof=[[0,-.68],[.2,-.6],[.4,-.4],[.52,-.1],[.58,.2],[.54,.5],[.3,.68],[0,.74]].map(p=>new THREE.Vector2(p[0],p[1]));
@@ -1170,9 +1170,9 @@ const _up=new V3(0,1,0), _dn=new V3(0,-1,0);
 function spawnNPC(x,z,weapon,pi){
   weapon=weapon||['pistol','pistol','pistol','rifle','rifle','shotgun','knife','bat','axe'][(Math.random()*9)|0];
   pi=pi==null?(Math.random()*NPAL.length)|0:pi;
-  const group=makeNPCGroup(pi); scene.add(group);
+  const group=makeNPCGroup(pi); group.scale.setScalar(NPC_K); scene.add(group);
   const wm=makeWeaponModel(weapon); group.getObjectByName('armR').getObjectByName('hand').add(wm);
-  const n={kind:'npc',group,pos:new V3(x,.95,z),vel:new V3(),ang:new V3(),r:.75,hp:55,state:'alive',stun:0,holder:null,limbs:{head:1,armL:1,armR:1,half:0},
+  const n={kind:'npc',group,pos:new V3(x,.95*NPC_K,z),vel:new V3(),ang:new V3(),r:.75*NPC_K,hp:55,state:'alive',stun:0,holder:null,limbs:{head:1,armL:1,armR:1,half:0},
     weapon,W:WEAP[weapon],cd:rnd(.6,1.8),burst:0,t:rnd(0,6),pi,sleep:false,removed:false,bleed:0,strafe:Math.random()<.5?1:-1,shred:0,
     hR:group.getObjectByName('armR').getObjectByName('hand'),armL:group.getObjectByName('armL'),armR:group.getObjectByName('armR')};
   group.position.copy(n.pos); npcs.push(n); return n;
@@ -1217,7 +1217,7 @@ function npcAI(n,dt){
   else {
     _a.copy(tgt.pos).sub(n.pos); _a.y=0; const dist=_a.length(), dir=_a.clone().normalize();
     _b.set(0,0,0);
-    if(W.melee){ if(dist>1.5) _b.copy(dir).multiplyScalar(W.spd); }
+    if(W.melee){ if(dist>1.0) _b.copy(dir).multiplyScalar(W.spd); }
     else if(dist>W.range*.85) _b.copy(dir).multiplyScalar(W.spd);
     else if(dist<W.range*.4) _b.copy(dir).multiplyScalar(-W.spd*.7);
     else _b.set(-dir.z*n.strafe,0,dir.x*n.strafe).multiplyScalar(W.spd*.55);
@@ -1227,7 +1227,7 @@ function npcAI(n,dt){
     n.cd-=dt;
     const canAttack=n.limbs.armR&&n.limbs.head;
     if(W.melee){
-      if(dist<1.9&&canAttack&&n.cd<=0){ n.cd=rnd(W.cd[0],W.cd[1]); n.swing=.35; hurtFighter(tgt,W.dmg,tgt.pos.clone().sub(dir.clone().multiplyScalar(.5)),dir); }
+      if(dist<1.3&&canAttack&&n.cd<=0){ n.cd=rnd(W.cd[0],W.cd[1]); n.swing=.35; hurtFighter(tgt,W.dmg,tgt.pos.clone().sub(dir.clone().multiplyScalar(.5)),dir); }
     } else if(canAttack&&dist<W.range){
       if(n.cd<=0||n.burst>0){
         const from=n.hR.localToWorld(_c.set(0,-W.len,0)).clone();
@@ -1244,9 +1244,9 @@ function npcAI(n,dt){
   }
   /* walls and tables */
   n.pos.x+=n.vel.x*dt; n.pos.z+=n.vel.z*dt;
-  const pr=pushOut([n.pos.x,1.1,n.pos.z],.6,boxes); if(pr.hit){ n.pos.x=pr.p[0]; n.pos.z=pr.p[2]; }
+  const pr=pushOut([n.pos.x,.6,n.pos.z],.3,boxes); if(pr.hit){ n.pos.x=pr.p[0]; n.pos.z=pr.p[2]; }
   const moving=Math.hypot(n.vel.x,n.vel.z)>.8;
-  n.pos.y=.95+(moving?Math.abs(Math.sin(n.t*6))*.14:Math.sin(n.t*2)*.03);
+  n.pos.y=NPC_K*(.95+(moving?Math.abs(Math.sin(n.t*6))*.14:Math.sin(n.t*2)*.03));
   /* arms */
   const aiming=!W.melee&&tgt&&n.limbs.armR&&Math.hypot(tgt.pos.x-n.pos.x,tgt.pos.z-n.pos.z)<W.range;
   const sw=Math.sin(n.t*6)*(moving?.35:.08);
@@ -1296,11 +1296,11 @@ function killNPC(n,how,dir){
   dir=dir||new V3(rnd(-1,1),0,rnd(-1,1)).normalize();
   bloodBurst(n.pos,_up,34,4,1); gibBurst(n.pos,6,3,dir); sfx.scream(n.pos);
   if(!n.holder){ n.vel.set(dir.x*3,3.5,dir.z*3); n.ang.set(rnd(-4,4),rnd(-4,4),rnd(-4,4)); wake(n); }
-  n.armR.rotation.x=-.4; n.armL.rotation.x=-.3;
+  
   if(how==='saw') splitNPC(n,dir);
 }
 function hurtFighter(f,dmg,pos,dir){
-  if(!f.alive) return; f.hp-=dmg; f.hitT=.25;
+  if(!f.alive) return; f.hp-=f.isPlayer?dmg:dmg*.5; f.hitT=3;
   bloodBurst(pos,dir.clone().negate(),8,2,.7);
   if(f.isPlayer){ HUD.hurt=Math.min(1,HUD.hurt+dmg*.06); sfx.hurt(); }
   if(f.hp<=0) fighterDie(f);
@@ -1319,9 +1319,9 @@ function ripHead(n,dir){
   if(!n.limbs.head||n.removed) return null; n.limbs.head=0;
   const head=n.group.getObjectByName('head'), {c,wp}=cloneInWorld(head); head.visible=false;
   stumpAt(n.group,0,.76,.04,.22); stumpAt(c,0,-.4,0,.22,Math.PI);
-  const part=makePart('head',c,wp,.36); scene.remove(c); scene.add(c);
+  const part=makePart('head',c,wp,.36*NPC_K); scene.remove(c); scene.add(c);
   part.vel.copy(n.vel).addScaledVector(dir||_up,1.5); part.ang.set(rnd(-5,5),rnd(-5,5),rnd(-5,5));
-  part.chain=addChain(scene,10,.1,out=>c.localToWorld(out.set(0,-.42,0)),'spine');
+  part.chain=addChain(scene,10,.06,out=>c.localToWorld(out.set(0,-.42,0)),'spine');
   neckGeyser(o=>n.group.localToWorld(o.set(0,.85,.04)),()=>_up,7);
   neckGeyser(o=>c.localToWorld(o.set(0,-.45,0)),()=>_dn,3.5);
   bloodBurst(wp,dir||_up,60,5,1); gibBurst(wp,12,5); Gore.stats.gore+=10; sfx.rip(wp);
@@ -1334,7 +1334,7 @@ function ripArm(n,side,dir){
   stumpAt(n.group,side*.62,.45,0,.2,0,side*.9);
   const sh=c.localToWorld(new V3(0,.05,0));
   stumpAt(c,0,.02,0,.2);
-  const part=makePart('arm',c,sh,.5); part.vel.copy(n.vel).addScaledVector(dir||_up,1.2); part.ang.set(rnd(-6,6),rnd(-6,6),rnd(-6,6));
+  const part=makePart('arm',c,sh,.5*NPC_K); part.vel.copy(n.vel).addScaledVector(dir||_up,1.2); part.ang.set(rnd(-6,6),rnd(-6,6),rnd(-6,6));
   neckGeyser(o=>n.group.localToWorld(o.set(side*.66,.5,0)),()=>new V3(side,.4,0),5);
   neckGeyser(o=>c.localToWorld(o.set(0,.06,0)),()=>_up,3);
   bloodBurst(sh,dir||_up,40,4.5,1); gibBurst(sh,9,4); Gore.stats.gore+=6; sfx.rip(sh);
@@ -1356,12 +1356,12 @@ function splitNPC(n,dir){
   g2.position.copy(g.position); g2.quaternion.copy(g.quaternion); g2.scale.copy(g.scale);
   ['head','armL','armR'].forEach(nm=>{ const o=g2.getObjectByName(nm); if(o) o.visible=false; });
   scene.add(g2);
-  n.clip=top; const part=makePart('half',g2,n.pos.clone().add(new V3(0,-.2,0)),.5); part.clip=bot; scene.remove(g2); scene.add(g2);
+  n.clip=top; const part=makePart('half',g2,n.pos.clone().add(new V3(0,-.1,0)),.6*NPC_K); part.clip=bot; scene.remove(g2); scene.add(g2);
   const d=dir||new V3(rnd(-1,1),0,rnd(-1,1)).normalize();
   part.vel.copy(n.vel).addScaledVector(d,-2.2).add(new V3(0,1.5,0)); part.ang.set(rnd(-3,3),rnd(-3,3),rnd(-3,3));
   if(!n.holder){ n.vel.addScaledVector(d,2.2); n.vel.y=Math.max(n.vel.y,2); wake(n); }
-  part.chain=addChain(scene,12,.08,out=>g2.localToWorld(out.set(.05,.1,.02)),'gut');
-  n.chain=addChain(scene,12,.08,out=>g.localToWorld(out.set(-.05,.1,.02)),'gut');
+  part.chain=addChain(scene,12,.05,out=>g2.localToWorld(out.set(.05,.1,.02)),'gut');
+  n.chain=addChain(scene,12,.05,out=>g.localToWorld(out.set(-.05,.1,.02)),'gut');
   neckGeyser(o=>g.localToWorld(o.set(0,.12,0)),()=>_dn,6); neckGeyser(o=>g2.localToWorld(o.set(0,.12,0)),()=>_up,6);
   const p=n.pos.clone(); bloodBurst(p,_up,80,5,1.2); gibBurst(p,22,5); Gore.stats.gore+=18; sfx.rip(p);
   return part;
@@ -1402,6 +1402,41 @@ function sawHit(A,B,dt){
     else shredBody(b,dt,_sb);
     if(b.sleep) wake(b);
   }
+}
+
+/* ---------- ragdoll: held bodies hang and swing, limbs and heads flop ---------- */
+const _rq=new THREE.Quaternion(), _rq2=new THREE.Quaternion(), _gq=new THREE.Quaternion(), _rax=new V3(), _g1=new V3(), _g2=new V3(), _g3=new V3();
+function springQ(L,qt,dt,k,c){
+  _rq.copy(L.q).invert(); _rq2.copy(qt).multiply(_rq); if(_rq2.w<0){ _rq2.x*=-1; _rq2.y*=-1; _rq2.z*=-1; _rq2.w*=-1; }
+  const s=Math.sqrt(Math.max(0,1-_rq2.w*_rq2.w)), ang=2*Math.atan2(s,_rq2.w);
+  if(s>1e-5){ _rax.set(_rq2.x,_rq2.y,_rq2.z).multiplyScalar(ang/s); L.w.addScaledVector(_rax,k*dt); }
+  L.w.multiplyScalar(Math.max(0,1-c*dt)); const wl=L.w.length(); if(wl>30){ L.w.multiplyScalar(30/wl); }
+  const w2=L.w.length(); if(w2>1e-5){ _rax.copy(L.w).multiplyScalar(1/w2); _rq.setFromAxisAngle(_rax,w2*dt); L.q.premultiply(_rq); }
+}
+function ragLimbs(n,dt,a,flail){
+  if(dt<=0) return;
+  if(!n.rgL){ n.rgL={}; for(const nm of ['armL','armR','head']){ const o=n.group.getObjectByName(nm); if(o) n.rgL[nm]={o,q:o.quaternion.clone(),w:new V3()}; } }
+  _gq.copy(n.group.quaternion).invert();
+  const ge=_g1.set(0,-9.8,0).sub(a).applyQuaternion(_gq);
+  for(const nm in n.rgL){ const L=n.rgL[nm]; if(!n.limbs[nm]) continue;
+    if(nm==='head'){ _g2.set(0,10,0).add(ge).normalize(); _rq2.setFromUnitVectors(_up,_g2); springQ(L,_rq2.clone(),dt,90,9); }
+    else { _g2.copy(ge); _g2.y-=3; _g2.normalize(); const t=new THREE.Quaternion().setFromUnitVectors(_dn,_g2); springQ(L,t,dt,70,6); }
+    if(flail){ L.w.x+=rnd(-1,1)*60*dt; L.w.y+=rnd(-1,1)*60*dt; L.w.z+=rnd(-1,1)*60*dt; }
+    L.o.quaternion.copy(L.q); }
+}
+function ragHeld(b,dt,A,h){
+  if(dt<=0) return;
+  const K=b.group.scale.x; let rg=b.rg;
+  if(!rg||rg.i!==A.i){ const pl=A.local.clone(); if(pl.length()<.25) pl.set(0,.4,0); rg=b.rg={i:A.i,pl,L:pl.length()*K,c:b.pos.clone(),cv:b.vel.clone(),a:new V3()}; }
+  const prev=_g3.copy(rg.c), vOld=_g1.copy(rg.cv);
+  rg.cv.y+=GRAV*dt; rg.cv.multiplyScalar(Math.max(0,1-dt*.5)); rg.c.addScaledVector(rg.cv,dt);
+  _g2.copy(rg.c).sub(h.pos); const l=_g2.length()||1e-4; rg.c.copy(h.pos).addScaledVector(_g2,rg.L/l);
+  const pr=pushOut([rg.c.x,rg.c.y,rg.c.z],b.r*.6,boxes); if(pr.hit) rg.c.set(pr.p[0],pr.p[1],pr.p[2]);
+  rg.cv.copy(rg.c).sub(prev).divideScalar(Math.max(dt,.004)).clampLength(0,18);
+  rg.a.copy(rg.cv).sub(vOld).divideScalar(Math.max(dt,.004)).clampLength(0,60);
+  _g1.copy(rg.pl).negate().normalize().applyQuaternion(b.group.quaternion); _g2.copy(rg.c).sub(h.pos).normalize();
+  _dq.setFromUnitVectors(_g1,_g2); b.group.quaternion.premultiply(_dq);
+  b.pos.copy(rg.c); b.vel.copy(rg.cv); b.ang.set(0,0,0); b.group.position.copy(b.pos); b.sleep=false;
 }
 
 /*##### fighters */
@@ -1467,7 +1502,7 @@ function reviveFighter(f){
 
 const _h1=new V3(), _h2=new V3(), _h3=new V3();
 function fighterAI(f,dt){
-  const u=f.u, m=f.model; f.t+=dt; f.hitT=Math.max(0,f.hitT-dt); f.biteCd-=dt; f.stabCd-=dt;
+  const u=f.u, m=f.model; f.t+=dt; f.hitT=Math.max(0,f.hitT-dt); if(f.hitT<=0) f.hp=Math.min(f.max,f.hp+4*dt); f.biteCd-=dt; f.stabCd-=dt;
   let tgt=null,bd=1e9; for(const n of npcs){ if(n.removed||n.state!=='alive'||n.holder) continue; const d=n.pos.distanceToSquared(f.pos); if(d<bd){bd=d;tgt=n;} }
   const reach=f.type==='robot'?2.3:f.type==='zombie'?1.6:2.5;
   let dist=9e9, dir=new V3(Math.sin(f.yaw),0,Math.cos(f.yaw));
@@ -1545,17 +1580,17 @@ const yawQ=new THREE.Quaternion();
 function startHold(i,b,impaled){
   const h=P.hand[i]; b.holds=b.holds||[]; if(b.holds.some(x=>x.i===i)) return;
   b.group.updateMatrixWorld(true); const inv=h.q.clone().invert();
-  const H={i,off:b.pos.clone().sub(h.pos).applyQuaternion(inv),qrel:inv.clone().multiply(b.group.quaternion),impaled:!!impaled,local:null,base:0};
-  if(b.holds.length){ H.local=b.group.worldToLocal(h.pos.clone()); H.base=h.pos.distanceTo(P.hand[b.holds[0].i].pos); }
+  const H={i,off:b.pos.clone().sub(h.pos).applyQuaternion(inv),qrel:inv.clone().multiply(b.group.quaternion),impaled:!!impaled,local:b.group.worldToLocal(h.pos.clone()),base:0};
+  if(b.holds.length){ H.base=h.pos.distanceTo(P.hand[b.holds[0].i].pos); }
   b.holds.push(H); P.held[i]=b; b.sleep=false;
   if(!b.holder) b.holder={release:()=>dropAll(b)};
   if(b.kind==='npc'&&b.state==='alive') b.stun=1.5;
   sfx.squelch(b.pos);
 }
-function dropAll(b){ (b.holds||[]).forEach(H=>{ if(P.held[H.i]===b) P.held[H.i]=null; }); b.holds=[]; b.holder=null; }
+function dropAll(b){ (b.holds||[]).forEach(H=>{ if(P.held[H.i]===b) P.held[H.i]=null; }); b.holds=[]; b.holder=null; b.rg=null; }
 function releaseHold(i){
   const b=P.held[i]; if(!b) return; P.held[i]=null; b.holds=(b.holds||[]).filter(x=>x.i!==i);
-  if(!b.holds.length){ b.holder=null; b.vel.copy(P.hand[i].vel).clampLength(0,14); b.ang.set(rnd(-3,3),rnd(-3,3),rnd(-3,3)); b.sleep=false; if(b.kind==='npc'&&b.state==='alive') b.stun=1.5; }
+  if(!b.holds.length){ b.holder=null; b.vel.copy(b.rg?b.rg.cv:P.hand[i].vel).clampLength(0,14); b.rg=null; b.pa=b.vel.clone(); b.ang.set(rnd(-3,3),rnd(-3,3),rnd(-3,3)); b.sleep=false; if(b.kind==='npc'&&b.state==='alive') b.stun=1.5; }
 }
 function tearApart(b,A,B){
   const dir=P.hand[B.i].pos.clone().sub(P.hand[A.i].pos).normalize(), p=B.local; let part=null;
@@ -1574,9 +1609,8 @@ function updateHolds(dt){
   for(const b of allBodies()){
     if(b.removed||!b.holds||!b.holds.length) continue;
     const A=b.holds[0], h=P.hand[A.i];
-    _t1.copy(A.off).applyQuaternion(h.q).add(h.pos); b.pos.copy(_t1); b.vel.set(0,0,0); b.ang.set(0,0,0);
-    b.group.quaternion.copy(h.q).multiply(A.qrel); b.group.position.copy(b.pos); b.sleep=false;
-    if(b.kind==='npc'&&b.state==='alive'){ b.stun=1.5; b.armL.rotation.x=Math.sin(G.time*22)*.9; b.armR.rotation.x=Math.cos(G.time*19)*.9; if(A.impaled&&Math.random()<dt*10){ damageNPC(b,6,'stab',_up); } }
+    ragHeld(b,dt,A,h);
+    if(b.kind==='npc'){ if(b.state==='alive') b.stun=1.5; ragLimbs(b,dt,b.rg?b.rg.a:_t1.set(0,0,0),b.state==='alive'); if(b.state==='alive'&&A.impaled&&Math.random()<dt*10){ damageNPC(b,3,'stab',_up); } }
     if(A.impaled&&Math.random()<dt*14) bloodBurst(b.pos,_dn,2,1.5,.6);
     if(b.holds.length===2&&b.kind==='npc'){ const B=b.holds[1]; if(P.hand[A.i].pos.distanceTo(P.hand[B.i].pos)-B.base>.38) tearApart(b,A,B); }
   }
@@ -1686,7 +1720,7 @@ function tick(dt){
     h.ptrig=h.trig; h.pgrip=h.grip; h.trig=H.trig>.55; h.grip=H.grip>.55; }
   P.ready=true;
   if(alive){
-    f.pos.set(G.headW.x,G.headW.y-.55,G.headW.z); f.hitT=Math.max(0,f.hitT-dt);
+    f.pos.set(G.headW.x,G.headW.y-.55,G.headW.z); f.hitT=Math.max(0,f.hitT-dt); if(f.hitT<=0) f.hp=Math.min(f.max,f.hp+4*dt);
     const mouth=P.mouth.set(0,-.2,-.32).applyQuaternion(IN.headQ).applyQuaternion(yawQ).add(G.headW);
     for(let i=0;i<2;i++){ const h=P.hand[i], other=P.hand[1-i];
       const sawMode=type==='robot'&&i===1&&h.trig&&h.grip;
@@ -1711,19 +1745,19 @@ function tick(dt){
     updateHolds(dt);
     updatePlayerModel(f,dt);
     if(type==='robot'&&P.sawE>.6){ const g=f.u.sawGeom(); sawHit(g.hand.localToWorld(_t1.copy(g.a)),g.hand.localToWorld(_t2.copy(g.b)),dt); }
-    updateHolds(0);
   } else { updateHolds(dt); }
   /* AI */
   for(const q of fighters){ if(q.isPlayer) continue;
-    if(q.alive) fighterAI(q,dt); else { q.deadT+=dt; if(q.deadT>12){ reviveFighter(q); if(!fighters[P.cur].alive) doSwitch(fighters.indexOf(q)); } } }
+    if(q.alive) fighterAI(q,dt); else { q.deadT+=dt; if(q.deadT>6){ reviveFighter(q); if(!fighters[P.cur].alive) doSwitch(fighters.indexOf(q)); } } }
   /* bodies */
   for(const n of npcs.slice()){
     if(n.removed) continue; const held=n.holds&&n.holds.length;
     if(!held){
       if(n.state==='alive'){ if(n.stun>0){ n.stun-=dt; integrateBody(n,dt);
-          if(n.stun<=0){ const fw=new V3(0,0,1).applyQuaternion(n.group.quaternion); n.group.quaternion.identity(); n.group.rotation.set(0,Math.atan2(fw.x,fw.z),0); n.ang.set(0,0,0); n.vel.set(0,0,0); n.armL.rotation.set(0,0,0); n.armR.rotation.set(0,0,0); } }
+          if(n.stun<=0){ const fw=new V3(0,0,1).applyQuaternion(n.group.quaternion); n.group.quaternion.identity(); n.group.rotation.set(0,Math.atan2(fw.x,fw.z),0); n.ang.set(0,0,0); n.vel.set(0,0,0); n.rgL=null; n.armL.rotation.set(0,0,0); n.armR.rotation.set(0,0,0); const hd=n.group.getObjectByName('head'); if(hd) hd.rotation.set(0,0,0); } }
+        if(n.stun>0&&!n.sleep){ ragLimbs(n,dt,_t2.copy(n.vel).sub(n.pa||n.vel).divideScalar(Math.max(dt,.004)),false); n.pa=n.vel.clone(); }
         else { npcAI(n,dt); n.group.position.copy(n.pos); } }
-      else integrateBody(n,dt);
+      else { integrateBody(n,dt); if(!n.sleep){ ragLimbs(n,dt,_t2.copy(n.vel).sub(n.pa||n.vel).divideScalar(Math.max(dt,.004)).clampLength(0,40),false); n.pa=n.vel.clone(); } }
     }
     if(n.pos.y<-15) removeBody(n,false);
     if(n.bleed>0&&n.sleep&&Math.random()<dt*3){ n.bleed-=dt*3; addDecal(n.pos.x+rnd(-.4,.4),n.pos.z+rnd(-.4,.4),rnd(.3,.7)); }
@@ -1751,7 +1785,7 @@ function drawHUD(){
   x.font='bold 22px sans-serif'; x.textBaseline='top';
   fighters.forEach((f,i)=>{ const y=14+i*48, cur=i===P.cur; x.fillStyle=cur?'#fff':'#9aa';
     x.fillText((cur?'▶ ':'  ')+FNAME[f.type],14,y); x.fillStyle='#331'; x.fillRect(200,y+4,290,22); x.fillStyle=f.alive?(f.hp<120?'#e22':'#2c4'):'#555'; x.fillRect(200,y+4,290*Math.max(0,f.hp)/f.max,22);
-    if(!f.alive){ x.fillStyle='#ccc'; x.font='16px sans-serif'; x.fillText('DOWN '+Math.max(0,12-f.deadT|0)+'s',208,y+6); x.font='bold 22px sans-serif'; } });
+    if(!f.alive){ x.fillStyle='#ccc'; x.font='16px sans-serif'; x.fillText('DOWN '+Math.max(0,6-f.deadT|0)+'s',208,y+6); x.font='bold 22px sans-serif'; } });
   x.fillStyle='#ffd'; x.font='18px sans-serif';
   x.fillText('KILLS '+Gore.stats.kills+'   GORE '+Gore.stats.gore,14,166);
   const t=fighters[P.cur].type; x.fillStyle='#bcd';
