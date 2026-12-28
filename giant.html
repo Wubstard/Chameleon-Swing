@@ -21,10 +21,12 @@ const qyaw=a=>qaxis([0,1,0],a);
 const G0=1.6, GMAX=3.4, PS=1.25;   // starting size, biggest size, people scale
 let G=G0;
 const HAND_R=0.07, HEAD_R=0.16, BODY_R=0.2, BODY_DROP=0.3, UNSTICK=0.45, JUMP=1.55, MAXV=8, TOPV=22, GRAV=-9.8;
-let colliders=[];
+const CELL=2; let grid=new Map(), ground=[0,-1,0,0,0,0];
+function near(p,r){ const out=[ground], x0=Math.floor((p[0]-r)/CELL), x1=Math.floor((p[0]+r)/CELL), z0=Math.floor((p[2]-r)/CELL), z1=Math.floor((p[2]+r)/CELL);
+  for(let x=x0;x<=x1;x++) for(let z=z0;z<=z1;z++){ const c=grid.get(x*1000+z); if(c) for(const b of c) out.push(b); } return out; }
 function pushOut(p,r){
   p=p.slice(); let hit=false;
-  for(const b of colliders){
+  for(const b of near(p,r)){
     if(p[0]<b[0]-r||p[0]>b[3]+r||p[2]<b[2]-r||p[2]>b[5]+r||p[1]<b[1]-r||p[1]>b[4]+r) continue;
     const c=[clamp(p[0],b[0],b[3]),clamp(p[1],b[1],b[4]),clamp(p[2],b[2],b[5])], d=sub(p,c), l=len(d);
     if(l>=r) continue;
@@ -42,7 +44,7 @@ function sweep(from,to,r){
   return {p,hit:false};
 }
 // only tops of things hold a resting hand; walls need the trigger
-const onTop=p=>colliders.some(b=>p[0]>b[0]-.03*G&&p[0]<b[3]+.03*G&&p[2]>b[2]-.03*G&&p[2]<b[5]+.03*G&&p[1]>=b[4]+HAND_R*G*.6&&p[1]<=b[4]+(HAND_R+.03)*G);
+const onTop=p=>near(p,.1*G).some(b=>p[0]>b[0]-.03*G&&p[0]<b[3]+.03*G&&p[2]>b[2]-.03*G&&p[2]<b[5]+.03*G&&p[1]>=b[4]+HAND_R*G*.6&&p[1]<=b[4]+(HAND_R+.03)*G);
 const newHand=()=>({pos:null,on:false,grab:false});
 const newState=()=>({origin:[0,0,0],vel:[0,0,0],hands:[newHand(),newHand()],hist:[],grounded:true});
 function collideBody(s,head){
@@ -100,7 +102,7 @@ function step(s,dt,head,hands,inp){
 
 // ================= city =================
 const FH=.22;                 // one storey (a person is about .13 tall)
-const BLOCK=2.6, ROAD=.8, N=4, EDGE=(N+.5)*BLOCK;   // blocks run -N..N
+const BLOCK=2.6, ROAD=.8, N=6, EDGE=(N+.5)*BLOCK;   // blocks run -N..N
 const WALLS=[[.78,.36,.28],[.86,.72,.48],[.34,.52,.74],[.62,.64,.68],[.55,.38,.62],[.30,.62,.58],[.90,.88,.80],[.72,.50,.34]];
 let buildings=[], people=[], cars=[], debris=[], trees=[], rubble=[], tanks=[], helis=[], shells=[], fx=[];
 let score=0, health=100, armyOn=true, breath=1, kos=0, razed=0, msg='', msgT=0, dirty=true, clock=0, spawnT=0, hurtT=0;
@@ -110,17 +112,18 @@ function buildCity(){
   buildings=[];people=[];cars=[];debris=[];trees=[];rubble=[];tanks=[];helis=[];shells=[];fx=[];
   for(let i=-N;i<=N;i++) for(let j=-N;j<=N;j++){
     const cx=i*BLOCK, cz=j*BLOCK, ring=Math.max(Math.abs(i),Math.abs(j));
-    if(!i&&!j) continue;                                   // central plaza: you start here
-    if((i===2&&j===-1)||(i===-2&&j===2)||(i===-1&&j===-2)){ for(let k=0;k<12;k++) trees.push({p:[cx+rnd(-.75,.75),0,cz+rnd(-.75,.75)],h:rnd(.3,.55),st:'stand',v:[0,0,0],q:QI.slice()}); continue; }
+    if((!i&&!j)||(i===-1&&!j)) continue;                  // central plaza (you start here) and the character statue
+    if((i===2&&j===-1)||(i===-2&&j===2)||(i===-1&&j===-2)||(i===4&&j===4)||(i===-5&&j===-3)||(i===3&&j===-5)){ for(let k=0;k<12;k++) trees.push({p:[cx+rnd(-.75,.75),0,cz+rnd(-.75,.75)],h:rnd(.3,.55),st:'stand',v:[0,0,0],q:QI.slice()}); continue; }
     if(i===1&&j===2){ building(cx,cz,1.15,1.15,36,[.45,.62,.78],{name:'tower'}); continue; }
+    if((i===-4&&j===3)||(i===4&&j===-3)){ building(cx,cz,1,1,24,[.3,.66,.7],{name:'tower'}); continue; }
     for(const [ox,oz] of [[-.45,-.45],[.45,-.45],[-.45,.45],[.45,.45]]){
       if(Math.random()<.22) continue;
-      const tall=ring<=2?rnd(3,12):rnd(2,7);
+      const tall=ring<=2?rnd(3,12):rnd(2,8);
       building(cx+ox,cz+oz,rnd(.55,.78),rnd(.55,.78),Math.round(tall),pick(WALLS));
     }
   }
-  for(let k=0;k<150;k++) people.push(newPerson());
-  for(let k=0;k<34;k++) cars.push(newCar());
+  for(let k=0;k<280;k++) people.push(newPerson());
+  for(let k=0;k<64;k++) cars.push(newCar());
   dirty=true;
 }
 const roadLine=()=>((Math.random()*(2*N)|0)-N+.5)*BLOCK;
@@ -134,7 +137,9 @@ function newCar(){
   return {p:along?[at,.07,line]:[line,.07,at], dir:along?[d,0,0]:[0,0,d], v:[0,0,0], av:[0,0,0], q:qyaw(along?Math.PI/2:0), st:'drive', col:pick([[.85,.15,.12],[.15,.35,.8],[.95,.75,.1],[.9,.9,.92],[.12,.12,.14],[.2,.65,.4]])};
 }
 const boxOf=b=>[b.x-b.w/2,0,b.z-b.d/2,b.x+b.w/2,b.n*FH,b.z+b.d/2];
-function rebuildColliders(){ colliders=[[-EDGE,-1,-EDGE,EDGE,0,EDGE]]; for(const b of buildings) if(b.st==='stand') colliders.push(boxOf(b)); dirty=false; }
+function rebuildColliders(){ ground=[-EDGE,-1,-EDGE,EDGE,0,EDGE]; grid=new Map();
+  for(const b of buildings) if(b.st==='stand'){ const x=boxOf(b); for(let i=Math.floor(x[0]/CELL);i<=Math.floor(x[3]/CELL);i++) for(let j=Math.floor(x[2]/CELL);j<=Math.floor(x[5]/CELL);j++){ const k=i*1000+j; if(!grid.has(k)) grid.set(k,[]); grid.get(k).push(x); } }
+  dirty=false; }
 
 // ================= effects & sound =================
 function chunk(p,size,col,v,life){ if(debris.length>450) debris.shift(); debris.push({p:p.slice(),s:size,col,v,q:qaxis(norm([rnd(-1,1),rnd(-1,1),rnd(-1,1)]),rnd(0,TAU)),av:[rnd(-8,8),rnd(-8,8),rnd(-8,8)],t:0,life:life||rnd(3,6)}); }
@@ -202,12 +207,12 @@ const personAt=o=>add(o.p,qrot(o.q,[0,.065*PS,0]));
 function findGrab(p){
   let best=null,bl=.2*G, type=null;
   const test=(o,t,d)=>{ if(d<bl){bl=d;best=o;type=t;} };
-  for(const o of people) if(o.st!=='gone') test(o,'person',len(sub(personAt(o),p))-.05);
-  for(const c of cars) if(c.st!=='gone') test(c,'car',len(sub(c.p,p))-.1);
+  for(const o of people) if(o.st!=='gone'&&!o.octo) test(o,'person',len(sub(personAt(o),p))-.05);
+  for(const c of cars) if(c.st!=='gone'&&!c.octo) test(c,'car',len(sub(c.p,p))-.1);
   for(const u of tanks) if(u.st!=='gone') test(u,'unit',len(sub(u.p,p))-.14);
   for(const u of helis) if(u.st!=='gone') test(u,'unit',len(sub(u.p,p))-.18);
   if(best) return {o:best,type};
-  for(const t of trees) if(t.st!=='gone') test(t,'tree',distBox(p,[t.p[0]-.1,0,t.p[2]-.1,t.p[0]+.1,t.h,t.p[2]+.1]));
+  for(const t of trees) if(t.st!=='gone'&&!t.octo) test(t,'tree',distBox(p,[t.p[0]-.1,0,t.p[2]-.1,t.p[0]+.1,t.h,t.p[2]+.1]));
   for(const b of buildings) if(b.st==='stand') test(b,'building',distBox(p,boxOf(b)));
   return best?{o:best,type}:null;
 }
@@ -244,9 +249,12 @@ function handActions(dt,wrists,quats,inp,head,bodyVel,local){
     const span=h.hist.slice(1).reduce((a,x)=>a+x.dt,0)||1;
     h.vel=mul(sub(h.hist[h.hist.length-1].r,h.hist[0].r),1/span);
     const grip=!!inp[i].grip;
-    if(grip&&!h.grip){ const f=findGrab(w);
+    const trigNow=!!inp[i].trig, squeeze=trigNow&&!h.trig; h.trig=trigNow;
+    const axeHand=i===1&&axe&&axe.st==='hand';
+    if(squeeze&&h.held) crush(i);
+    if(grip&&!h.grip&&!axeHand){ const f=findGrab(w);
       if(f){ if(f.type==='building'||f.type==='tree'){ h.pending=f; h.grabAt=local[i]; } else take(i,f.o,f.type); } }
-    if(!grip&&h.grip) release(i,bodyVel);
+    if(!grip&&h.grip){ if(axeHand) throwAxe(h,bodyVel); else release(i,bodyVel); }
     h.grip=grip;
     // pull to rip things out of the ground
     if(h.pending&&grip){ const {o,type}=h.pending;
@@ -273,6 +281,7 @@ function handActions(dt,wrists,quats,inp,head,bodyVel,local){
   // punches, swats and crushing
   hands.forEach((h,i)=>{
     h.punch-=dt; const sp=len(h.vel);
+    if(i===1&&gauntlet(dt,h)) return;
     if(sp<2.8*G||h.punch>0||h.grip||h.climb) return;
     const r=.11*G;
     let hit=false;
@@ -312,6 +321,122 @@ function breathe(dt,mouth,dir){
   }
 }
 function roar(at){ snd.roar(); say('RAAAAAWR!',1.4); ring([at[0],.05,at[2]],3*G); for(const o of people) if(o.st==='walk'){ const d=sub(o.p,at); if(Math.hypot(d[0],d[2])<5*G){ o.scared=4; if(Math.random()<.2) snd.yell(o.p); } } }
+
+// ================= characters =================
+const CHARS=[
+  {name:'GODZILLA',skin:[.19,.34,.22],palm:[.36,.47,.28],trim:[.55,.95,1],tip:'Hold A: atomic breath   •   X: roar'},
+  {name:'OCTOPUS',skin:[.52,.2,.62],palm:[.93,.6,.72],trim:[.98,.78,.86],tip:'A: tentacles grab and throw for you'},
+  {name:'KONG',skin:[.2,.14,.11],palm:[.42,.3,.25],trim:[1,.76,.2],tip:'Right gauntlet flattens buildings   •   A: throwing axe'}];
+let who=0, tentOn=false, tents=[], missiles=[], axe=null;
+function clearPowers(){
+  for(const t of tents) if(t.o&&t.o.st==='held') dropObj(t.o,t.type);
+  tents=[]; tentOn=false; axe=null;
+}
+function dropObj(o,type){ o.octo=false; o.st=type==='person'?'fly':type==='car'?'fly':'gone'; o.v=[0,0,0]; o.av=[1,1,1]; }
+function setChar(k){ clearPowers(); who=k; breath=1; say(CHARS[k].name+'!  '+CHARS[k].tip,4); snd.roar(); }
+
+// ================= crushing =================
+function crush(i){
+  const h=hands[i], o=h.held, type=h.type; if(!o) return;
+  const other=hands[1-i]; if(other.held===o){ other.held=null; other.type=null; }
+  h.held=null; h.type=null;
+  snd.crash(h.p); puff(h.p,.16*G,[.9,.85,.75],.35);
+  if(type==='person'||type==='pull') popPerson(o,[0,.4,0]);
+  else if(type==='car'){ burst(h.p,14,o.col,1.2,.07); wreck(o); }
+  else if(type==='unit') killUnit(o);
+  else if(type==='tree'){ burst(h.p,16,[.2,.5,.23],1.2,.07); burst(h.p,6,[.45,.3,.18],1,.06); o.st='gone'; points(3); }
+  else if(type==='building') shatter(o);
+  say('CRUNCH!',.8);
+}
+
+// ================= octopus tentacles =================
+const enemies=()=>tanks.concat(helis).filter(u=>u.st==='go');
+function findAmmo(from){
+  let best=null,bl=4*G, type=null;
+  const test=(o,t)=>{ if(o.octo) return; const d=len(sub(o.p,from)); if(d<bl){bl=d;best=o;type=t;} };
+  for(const c of cars) if(c.st==='drive') test(c,'car');
+  for(const t of trees) if(t.st==='stand') test(t,'tree');
+  if(!best) for(const o of people) if(o.st==='walk') test(o,'person');
+  return best?{o:best,type}:{o:{p:[from[0]+rnd(-1,1)*G,0,from[2]+rnd(-1,1)*G],q:QI.slice(),st:'stand',rock:true},type:'rock'};
+}
+function aimPoint(from){
+  let best=null,bl=14;
+  for(const u of enemies()){ const d=len(sub(u.p,from)); if(d<bl){bl=d;best={u};} }
+  if(best) return best;
+  bl=1e9; for(const b of buildings) if(b.st==='stand'){ const d=Math.hypot(b.x-from[0],b.z-from[2]); if(d>1.2*G&&d<bl){bl=d;best={b};} }
+  return best;
+}
+const tentRoot=(i,player,yw)=>add(player,mul(rotY([(i<2?-1:1)*(i%2?.3:.18),i%2?-.55:-.3,.22],yw),G));
+function tentacles(dt,player,yw){
+  if(who!==1||!tentOn) return;
+  while(tents.length<4){ const k=tents.length; tents.push({i:k,st:'wait',t:.2+k*.45,tip:tentRoot(k,player,yw),o:null}); }
+  for(const t of tents){
+    const root=tentRoot(t.i,player,yw), rest=add(player,mul(rotY([(t.i<2?-1:1)*(t.i%2?.95:.7),(t.i%2?-.35:.15)+Math.sin(clock*2+t.i*2)*.1,-.25-(t.i%2)*.15],yw),G));
+    const move=(goal,speed)=>{ const d=sub(goal,t.tip), l=len(d), step=speed*G*dt; if(l<=step){t.tip=goal.slice(); return true;} t.tip=add(t.tip,mul(d,step/l)); return false; };
+    t.t-=dt;
+    if(t.o&&t.o.st==='gone'){ t.o=null; t.st='wait'; t.t=.5; }
+    if(t.st==='wait'){ move(rest,4); if(t.t<=0){ const a=findAmmo(player); t.o=a.o; t.type=a.type; t.o.octo=true; t.st='reach'; t.t=3; } }
+    else if(t.st==='reach'){
+      if(t.o.st==='held'||(t.type!=='rock'&&t.o.st!=='drive'&&t.o.st!=='walk'&&t.o.st!=='stand')){ t.o.octo=false; t.o=null; t.st='wait'; t.t=.3; continue; }
+      if(move(add(t.o.p,[0,.06,0]),6)||t.t<=0){ t.o.st='held'; t.st='lift'; t.t=.35; snd.pop(t.tip);
+        if(t.type==='rock') burst(t.o.p,6,[.42,.34,.26],1,.06); if(t.type==='person') snd.yell(t.o.p); } }
+    else if(t.st==='lift'){
+      move(add(player,mul(rotY([(t.i<2?-1:1)*(.55+(t.i%2)*.3),.45,.1],yw),G)),5); t.o.p=t.tip.slice();
+      if(t.t<=0){ const aim=aimPoint(t.tip); if(aim){ const to=aim.u?aim.u.p:[aim.b.x,aim.b.n*FH*.6,aim.b.z];
+          missiles.push({o:t.o,type:t.type,from:t.tip.slice(),to:to.slice(),aim,t:0,T:clamp(len(sub(to,t.tip))/7,.3,1.4)}); snd.shot(t.tip); t.o=null; t.st='wait'; t.t=rnd(.7,1.2); } } }
+  }
+}
+function flyMissiles(dt){
+  for(let i=missiles.length-1;i>=0;i--){ const m=missiles[i]; m.t+=dt; const k=Math.min(1,m.t/m.T);
+    if(m.aim.u&&m.aim.u.st==='go') m.to=m.aim.u.p.slice();
+    m.o.p=add(add(m.from,mul(sub(m.to,m.from),k)),[0,Math.sin(Math.PI*k)*.6,0]); m.o.q=qmul(qaxis([1,0,0],9*dt),m.o.q);
+    if(k<1) continue;
+    missiles.splice(i,1); const o=m.o, at=m.to; o.octo=false;
+    if(m.aim.u&&m.aim.u.st!=='gone') killUnit(m.aim.u);
+    if(m.aim.b&&m.aim.b.st==='stand') breakFloors(m.aim.b,at[1],3,norm(sub(at,m.from)));
+    if(m.type==='car') wreck(o);
+    else if(m.type==='person') popPerson(o,[0,1,0]);
+    else if(m.type==='tree'){ burst(at,12,[.2,.5,.23],1.3,.07); o.st='gone'; }
+    else { burst(at,14,[.45,.4,.34],1.5,.09); o.st='gone'; }
+    explode(at,.3);
+  }
+}
+
+// ================= kong: gauntlet and boomerang axe =================
+function toggleAxe(){
+  if(!axe){ if(hands[1].held) return say('Empty your right hand first',1.5); hands[1].pending=null; axe={st:'hand',p:hands[1].p.slice(),v:[0,0,0],t:0,spin:0,hit:new Set()}; snd.pop(axe.p); say('Hold right GRIP, swing, let go to throw',2.5); }
+  else if(axe.st==='hand') axe=null;
+}
+function throwAxe(h,bodyVel){
+  let v=add(mul(h.vel,1.8),bodyVel); const sp=len(v);
+  if(sp<1.5*G) return;                                  // too gentle: keep holding it
+  v=mul(v,clamp(sp,5*G,11*G)/sp); axe.st='out'; axe.v=v; axe.t=0; axe.p=h.p.slice(); axe.hit=new Set(); snd.shot(axe.p);
+}
+function updateAxe(dt){
+  if(!axe) return; const h=hands[1];
+  if(axe.st==='hand'){ axe.p=h.p.slice(); return; }
+  axe.t+=dt; axe.spin+=dt*24;
+  if(axe.t<.75){ axe.v=mul(axe.v,1-dt*1.1); }
+  else { const d=sub(h.p,axe.p), l=len(d); const want=mul(d,clamp(5+(axe.t-.75)*9,5,16)*G/(l||1)); axe.v=add(axe.v,mul(sub(want,axe.v),Math.min(1,dt*7)));
+    if(l<.3*G||axe.t>5){ axe.st='hand'; snd.pop(h.p); return; } }
+  const steps=Math.max(1,Math.ceil(len(axe.v)*dt/.15));
+  for(let s=0;s<steps;s++){ axe.p=add(axe.p,mul(axe.v,dt/steps)); const p=axe.p;
+    for(const b of buildings) if(b.st==='stand'&&!axe.hit.has(b)&&distBox(p,boxOf(b))<.12*G){ axe.hit.add(b); breakFloors(b,p[1],5,axe.v); }
+    for(const u of tanks.concat(helis)) if(u.st!=='gone'&&len(sub(u.p,p))<.2*G+.15) killUnit(u);
+    for(const c of cars) if(c.st!=='gone'&&c.st!=='held'&&len(sub(c.p,p))<.15*G) wreck(c);
+    for(const t of trees) if(t.st==='stand'&&distBox(p,[t.p[0]-.1,0,t.p[2]-.1,t.p[0]+.1,t.h,t.p[2]+.1])<.1*G){ burst(t.p,10,[.2,.5,.23],1,.06); t.st='gone'; points(2); }
+    for(const o of people) if(o.st==='walk'&&len(sub(personAt(o),p))<.1*G) popPerson(o,axe.v);
+  }
+  if(axe.p[1]<.1){ axe.p[1]=.1; axe.v[1]=Math.abs(axe.v[1])*.6; }
+}
+function gauntlet(dt,h){
+  if(who!==2||h.held||h.pending||h.climb||h.punch>0||len(h.vel)<2.3*G) return false;
+  for(const b of buildings) if(b.st==='stand'&&distBox(h.p,boxOf(b))<.17*G){
+    const at=h.p.slice(); b.v=mul(h.vel,1.2); shatter(b); rubble.push({x:b.x,z:b.z,w:b.w,d:b.d,col:b.col}); ring([b.x,.05,b.z],1.6*G); h.punch=.35;
+    for(let k=0;k<20;k++) fx.push({p:at.slice(),r:.09*G,col:[1,.8,.2],t:0,life:.3,v:mul(norm([rnd(-1,1),rnd(-1,1),rnd(-1,1)]),3*G),glow:true});
+    say('ONE PUNCH!',1); return true; }
+  return false;
+}
 
 // ================= world update =================
 function update(dt,player){
@@ -354,7 +479,7 @@ function update(dt,player){
     if(d.p[1]>d.s[1]/2||d.v[1]>0){ d.v[1]-=5*dt; d.p=add(d.p,mul(d.v,dt)); const s=len(d.av); d.q=qmul(qaxis(norm(d.av),s*dt),d.q);
       if(d.p[1]<d.s[1]/2){ d.p[1]=d.s[1]/2; if(d.v[1]<-.8){d.v=[d.v[0]*.5,-d.v[1]*.3,d.v[2]*.5];} else {d.v=[0,0,0];} } } }
   for(let i=fx.length-1;i>=0;i--){ const f=fx[i]; f.t+=dt; f.p=add(f.p,mul(f.v,dt)); if(f.t>f.life) fx.splice(i,1); }
-  army(dt,player);
+  army(dt,player); flyMissiles(dt); updateAxe(dt);
   // grow as you wreck the city
   const want=Math.min(GMAX,G0+score/1200); G+=clamp(want-G,-dt*.5,dt*.12);
   if(dirty) rebuildColliders();
@@ -399,10 +524,10 @@ if(mat>.5&&mat<1.5){vec3 an=face;float u=an.x>.5?lp.z:lp.x, wd=an.x>.5?sz.z:sz.x
  else if(g.y<.1)c*=.72;}else c=col*.6;}
 vec3 L=normalize(vec3(.4,.85,.35));
 if(mat<1.5)c*=max(dot(nn,L),0.)*.7+mix(vec3(.36,.32,.30),vec3(.58,.64,.76),nn.y*.5+.5);
-o=vec4(mix(c,vec3(.64,.78,.93),smoothstep(14.,42.,d)),1);}`);
+o=vec4(mix(c,vec3(.64,.78,.93),smoothstep(18.,58.,d)),1);}`);
 const textP=prog(`layout(location=0) in vec2 P;uniform mat4 V;uniform vec3 at,rx,ry;out vec2 uv;void main(){uv=vec2(P.x*.5+.5,.5-P.y*.5);gl_Position=V*vec4(at+rx*P.x+ry*P.y,1);}`,
 `in vec2 uv;uniform sampler2D t;out vec4 o;void main(){o=texture(t,uv);}`);
-const MAXI=9000, inst=new Float32Array(MAXI*16); let count=0;
+const MAXI=22000, inst=new Float32Array(MAXI*16); let count=0;
 const cubeVao=gl.createVertexArray(), instBuf=gl.createBuffer(); let cubeN=0;
 (()=>{ const P=[],N=[],F=[]; for(let a=0;a<3;a++)for(const s of [-1,1]){const b=(a+1)%3,d=(a+2)%3,o=P.length/3; for(const [u,v] of [[0,0],[1,0],[1,1],[0,1]]){const p=[0,0,0],n=[0,0,0];p[a]=s*.5;p[b]=u-.5;p[d]=v-.5;n[a]=s;P.push(...p);N.push(...n);} F.push(o,o+1,o+2,o,o+2,o+3);}
   gl.bindVertexArray(cubeVao);
@@ -423,12 +548,12 @@ function limb(a,b,r,col){ const y=sub(b,a),l=len(y)||1e-4,n=mul(y,1/l),x=norm(cr
 function pack(){
   count=0;
   cube([0,-.5,0],[EDGE*2,1,EDGE*2],[.47,.66,.34]);
-  cube([0,-1.1,0],[90,1,90],[.16,.42,.62]);                                   // sea
+  cube([0,-1.1,0],[140,1,140],[.16,.42,.62]);                                   // sea
   for(let k=-N;k<N;k++){ const c=(k+.5)*BLOCK; cube([c,.004,0],[ROAD*.8,.008,EDGE*2],[.2,.21,.23]); cube([0,.006,c],[EDGE*2,.008,ROAD*.8],[.2,.21,.23]);
     for(let z=-EDGE+.3;z<EDGE;z+=.55){ cube([c,.012,z],[.025,.004,.22],[.95,.85,.3],2); cube([z,.014,c],[.22,.004,.025],[.95,.85,.3],2); } }
   cube([0,.012,0],[1.7,.016,1.7],[.76,.74,.68]);
   // distant hills
-  for(let k=0;k<18;k++){ const a=k/18*TAU, r=27; cube([Math.cos(a)*r,0,Math.sin(a)*r],[5,2+((k*7)%5),5],[.35,.5,.45]); }
+  for(let k=0;k<18;k++){ const a=k/18*TAU, r=EDGE+17; cube([Math.cos(a)*r,0,Math.sin(a)*r],[5,2+((k*7)%5),5],[.35,.5,.45]); }
   for(const r of rubble){ if(r.hole) cube([r.x,.022,r.z],[r.w,.012,r.d],[.25,.19,.14]); else for(let k=0;k<5;k++) cube([r.x+Math.sin(k*2.4)*r.w*.3,.03+k*.006,r.z+Math.cos(k*3.1)*r.d*.3],[r.w*.35,.05,r.d*.28],mul(r.col,.6)); }
   for(const b of buildings){ if(b.st==='gone') continue;
     for(let k=0;k<b.n;k++) part(b.p,b.q,[0,(k+.5)*FH,0],[b.w,FH,b.d],b.col,1);
@@ -436,7 +561,7 @@ function pack(){
     part(b.p,b.q,[b.w*.18,b.n*FH+.09,b.d*.12],[b.w*.28,.11,b.d*.3],[.45,.46,.5]);
     if(b.name){ part(b.p,b.q,[0,b.n*FH+.45,0],[.06,.9,.06],[.8,.8,.85]); part(b.p,b.q,[0,b.n*FH+.93,0],[.1,.1,.1],[1,.2,.15],2); } }
   for(const t of trees){ if(t.st==='gone') continue; part(t.p,t.q,[0,t.h*.3,0],[.05,t.h*.6,.05],[.45,.3,.18]); part(t.p,t.q,[0,t.h*.72,0],[.22,t.h*.5,.22],[.2,.5,.23]); part(t.p,t.q,[0,t.h*.98,0],[.13,t.h*.2,.13],[.27,.6,.27]); }
-  for(const o of people){ if(o.st==='gone') continue;
+  for(const o of people){ if(o.st==='gone'||Math.hypot(o.p[0]-eye[0],o.p[2]-eye[2])>15) continue;
     const moving=o.st!=='walk', sw=Math.sin(o.t*(o.scared>0?20:9))*.014+(moving?Math.sin(clock*22+o.t)*.025:0), up=moving||o.scared>0;
     const part=(p,q,off,sz,col)=>raw(qrot(q,[sz[0]*PS,0,0]),qrot(q,[0,sz[1]*PS,0]),qrot(q,[0,0,sz[2]*PS]),add(p,qrot(q,mul(off,PS))),col,0);
     for(const s of [-1,1]){ part(o.p,o.q,[s*.014,.022,sw*s],[.018,.044,.018],[.18,.22,.4]); part(o.p,o.q,up?[s*.04,.1,-sw*s]:[s*.033,.066,-sw*s],[.013,.044,.013],o.skin); }
@@ -453,12 +578,72 @@ function pack(){
   for(const f of fx){ const r=f.r*(f.glow?1:Math.sin(Math.PI*Math.min(1,f.t/f.life*.8+.15))); part(f.p,qaxis([.57,.57,.57],f.t*3+f.r*40),[0,0,0],[r,r,r],f.col,f.glow||f.col[0]===1?2:0); }
 }
 function drawHands(arms){
-  if(!arms) return; const fur=[.24,.19,.17], palm=[.55,.38,.30];
-  for(const a of arms){ limb(a.s,a.e,.13*G,fur); limb(a.e,a.w,.11*G,fur);
-    part(a.w,a.q,[0,0,.01*G],[.1*G,.085*G,.11*G],palm); part(a.w,a.q,[0,.046*G,.012*G],[.108*G,.022*G,.115*G],fur);
-    for(let k=-1;k<=1;k++){ const c=a.closed; part(a.w,a.q,c?[k*.032*G,-.04*G,-.05*G]:[k*.034*G,0,-.075*G],c?[.028*G,.06*G,.036*G]:[.027*G,.035*G,.07*G],palm); }
-    part(a.w,a.q,[a.side*-.065*G,-.012*G,-.01*G],[.032*G,.035*G,.065*G],palm); }
+  if(!arms) return; const c=CHARS[who];
+  arms.forEach((a,i)=>{
+    const P=(off,sz,col,mat)=>part(a.w,a.q,mul(off,G),mul(sz,G),col,mat);
+    if(who===1){                                         // octopus: rubbery arms with suckers
+      let prev=a.s; for(let k=1;k<=6;k++){ const f=k/6, p=add(add(mul(a.s,(1-f)*(1-f)),mul(a.e,2*f*(1-f))),mul(a.w,f*f));
+        limb(prev,p,(.14-.07*f)*G,c.skin); cube(add(p,[0,-(.07-.035*f)*G,0]),mul([.035,.025,.035],G),c.trim); prev=p; }
+      P([0,0,0],[.09,.07,.09],c.skin);
+      for(let k=-1;k<=1;k++){ const cl=a.closed; P([k*.035,cl?-.03:0,-.06],[.028,.035,.06],c.skin); P([k*.042,cl?-.07:(k?.012:0),cl?-.06:-.11],[.02,.022,.05],c.skin); P([k*.038,cl?-.05:-.024,-.065],[.016,.01,.016],c.trim); }
+      return; }
+    limb(a.s,a.e,(who===2?.16:.13)*G,c.skin); limb(a.e,a.w,(who===2?.14:.11)*G,c.skin);
+    P([0,0,.01],[.1,.085,.11],c.palm); P([0,.046,.012],[.108,.022,.115],c.skin);
+    for(let k=-1;k<=1;k++){ const cl=a.closed; P(cl?[k*.032,-.04,-.05]:[k*.034,0,-.075],cl?[.028,.06,.036]:[.027,.035,.07],c.palm);
+      if(who===0) P(cl?[k*.032,-.078,-.04]:[k*.034,-.004,-.128],cl?[.012,.03,.012]:[.012,.014,.04],[.93,.9,.78]); }
+    P([a.side*-.065,-.012,-.01],[.032,.035,.065],c.palm);
+    if(who===0) for(let k=1;k<=3;k++){ const p=add(a.e,mul(sub(a.w,a.e),k/4)); cube(add(p,[0,.065*G,0]),mul([.02,.05-.008*k,.035],G),[.7,.76,.62]); }
+    if(who===2&&i===1){                                  // golden gauntlet
+      limb(add(a.e,mul(sub(a.w,a.e),.45)),a.w,.17*G,c.trim);
+      P([0,.01,-.01],[.15,.12,.14],c.trim); for(let k=-1;k<=1;k++) P([k*.045,.02,-.085],[.036,.05,.035],[1,.9,.5]);
+      P([0,.074,0],[.05,.02,.05],[.3,.85,1],2); }
+  });
 }
+function drawAxe(p,q){ const P=(off,sz,col,mat)=>part(p,q,mul(off,G),mul(sz,G),col,mat);
+  P([0,.08,0],[.028,.34,.028],[.42,.27,.14]); P([0,.23,-.07],[.03,.13,.12],[.72,.75,.8]); P([0,.23,-.14],[.018,.19,.035],[.92,.94,.98]); P([0,.23,.035],[.04,.06,.05],[.55,.57,.62]); P([0,.2,0],[.045,.02,.045],[1,.76,.2]); }
+function drawPowers(yw){
+  if(axe) drawAxe(axe.p,axe.st==='hand'?hands[1].q:qmul(qyaw(Math.atan2(-axe.v[0],-axe.v[2])),qaxis([1,0,0],-axe.spin)));
+  if(who===1&&tentOn) for(const t of tents){ const c=CHARS[1], root=tentRoot(t.i,eye,yw), mid=add(mul(add(root,t.tip),.5),mul(rotY([(t.i<2?-1:1)*.35,.25,0],yw),G)); let prev=root;
+    for(let k=1;k<=10;k++){ const f=k/10, p=add(add(add(mul(root,(1-f)*(1-f)),mul(mid,2*f*(1-f))),mul(t.tip,f*f)),[0,Math.sin(clock*7+k*.8+t.i)*.02*G*(1-f),0]);
+      limb(prev,p,(.1-.07*f)*G,c.skin); if(k%2) cube(add(p,[0,-(.05-.03*f)*G,0]),mul([.03,.02,.03],G),c.trim); prev=p; } }
+  for(const m of missiles) if(m.type==='rock') part(m.o.p,m.o.q,[0,0,0],[.24,.2,.22],[.45,.4,.34]);
+  for(const t of tents) if(t.o&&t.type==='rock'&&t.st==='lift') part(t.o.p,t.o.q,[0,0,0],[.24,.2,.22],[.45,.4,.34]);
+}
+// your own body below you (no legs), and a full statue of your character beside the start
+function drawBody(player,yw){
+  const q=qyaw(yw), c=CHARS[who];
+  const B=(off,sz,col,mat)=>part(player,q,mul(off,G),mul(sz,G),col,mat);
+  B([0,-.47,.14],[.3,.28,.16],c.skin); B([0,-.47,.045],[.2,.24,.04],c.palm);
+  if(who===0){ for(let k=0;k<9;k++) B([Math.sin(clock*1.6+k*.5)*k*.014,-.6-k*.025,.22+k*.1],[.17-k*.016,.14-k*.012,.13],c.skin);
+    for(let k=0;k<6;k++) B([0,-.36-k*.07,.24+k*.04],[.03,.11-k*.008,.07],breathe.t>0&&breath<1?c.trim:[.7,.76,.62],breathe.t>0&&breath<1?2:0); }
+  if(who===1) for(let k=0;k<6;k++){ const x=(k-2.5)*.07; for(let j=0;j<3;j++) B([x*(1+j*.35)+Math.sin(clock*2+k+j)*.025,-.62-j*.09,.14+Math.cos(clock*1.7+k)*.02*j],[.065-j*.014,.11,.065-j*.014],c.skin); }
+  if(who===2){ B([0,-.36,.15],[.4,.1,.2],c.skin); B([0,-.63,.15],[.24,.08,.15],c.skin); }
+  statue([-BLOCK,0,0],qyaw(Math.atan2(player[0]+BLOCK,player[2])),who);
+}
+function statue(at,q,k){
+  const c=CHARS[k], S=(off,sz,col,mat)=>part(at,q,off,sz,col,mat);
+  S([0,.04,0],[1.4,.08,1.4],[.62,.62,.66]);
+  if(k===0){                                             // Godzilla
+    S([0,.62,0],[.55,.75,.45],c.skin); S([0,.58,.22],[.36,.62,.06],c.palm); S([0,1.13,.08],[.36,.3,.36],c.skin); S([0,1.11,.34],[.27,.17,.24],c.skin); S([0,1,.3],[.24,.07,.26],c.palm);
+    for(let i=-2;i<=2;i++){ S([i*.05,1.035,.46],[.02,.04,.02],[.96,.94,.86]); }
+    for(const x of [-1,1]){ S([x*.11,1.2,.265],[.055,.04,.02],[1,.55,.1],2); S([x*.36,.78,.1],[.16,.32,.18],c.skin); S([x*.4,.64,.24],[.13,.13,.24],c.skin); S([x*.4,.62,.39],[.1,.05,.06],[.93,.9,.78]); S([x*.2,.26,0],[.24,.36,.3],c.skin); S([x*.2,.12,.14],[.22,.09,.2],c.palm); }
+    for(let i=0;i<7;i++) S([0,1.22-i*.15,-.22-(i>4?.06:0)],[.05,.16-Math.abs(i-3)*.02,.14],c.trim,2);
+    for(let i=0;i<7;i++) S([i*.05,.42-i*.047,-.3-i*.14],[.28-i*.032,.24-i*.028,.2],c.skin);
+  } else if(k===1){                                      // Octopus
+    S([0,1,0],[.66,.6,.6],c.skin); S([0,1.36,-.04],[.5,.16,.46],c.skin); S([0,.67,0],[.5,.14,.46],c.skin);
+    for(const x of [-1,1]){ S([x*.16,.94,.31],[.17,.17,.03],[1,1,1],2); S([x*.16,.93,.33],[.07,.1,.02],[.08,.05,.1]); }
+    S([0,.76,.31],[.1,.05,.03],c.trim);
+    for(let i=0;i<8;i++){ const a=i/8*TAU+.39; let prev=null; for(let j=0;j<8;j++){ const r=.14+j*.11, y=j<5?.66-j*.135:.12+(j-4)*(.07+.04*Math.sin(clock*2+i)), p=add(at,qrot(q,[Math.sin(a)*r,y,Math.cos(a)*r])); if(prev){ limb(prev,p,.17-j*.017,c.skin); if(j%2) cube(add(p,[0,.06-j*.004,0]),[.05,.035,.05],c.palm); } prev=p; } }
+  } else {                                               // Kong
+    S([0,.86,0],[.8,.52,.46],c.skin); S([0,.5,0],[.5,.26,.34],c.skin); S([0,.88,.235],[.52,.34,.04],c.palm);
+    S([0,1.27,.08],[.38,.34,.36],c.skin); S([0,1.22,.27],[.28,.2,.06],c.palm); S([0,1.34,.27],[.32,.06,.07],c.skin);
+    for(const x of [-1,1]){ S([x*.07,1.29,.305],[.05,.035,.01],[1,.85,.4],2); S([x*.22,1.3,.06],[.07,.1,.06],c.palm); S([x*.5,.84,.04],[.24,.44,.28],c.skin); S([x*.54,.46,.12],[.2,.42,.22],c.skin); S([x*.54,.22,.17],[.22,.14,.24],c.palm); S([x*.2,.25,-.02],[.24,.34,.28],c.skin); }
+    S([0,1.15,.265],[.12,.02,.02],[.1,.05,.04]);
+    S([.54,.42,.12],[.3,.34,.32],c.trim); S([.54,.24,.2],[.3,.18,.3],c.trim); S([.54,.44,.29],[.09,.09,.03],[.3,.85,1],2);
+    drawStatueAxe(at,q);
+  }
+}
+function drawStatueAxe(at,q){ const S=(off,sz,col)=>part(at,q,off,sz,col); S([-.62,.62,.2],[.06,.9,.06],[.42,.27,.14]); S([-.78,.98,.2],[.28,.3,.06],[.72,.75,.8]); S([-.93,.98,.2],[.06,.42,.04],[.92,.94,.98]); }
 function textTex(){ const cv=document.createElement('canvas'),t=gl.createTexture(); return {cv,t,last:''}; }
 function setText(o,lines,w,h){ const key=lines.join('|'); if(key===o.last) return; o.last=key; o.cv.width=w; o.cv.height=h; const g=o.cv.getContext('2d'); g.fillStyle='rgba(18,22,34,.8)'; g.fillRect(0,0,w,h); g.fillStyle='#fff'; g.textAlign='center'; g.textBaseline='middle';
   lines.forEach((l,i)=>{ g.font=(i?'28px':'bold 38px')+' sans-serif'; g.fillText(l,w/2,(i+.5)*h/lines.length,w-20); });
@@ -470,8 +655,8 @@ function drawText(vp,o,at,w,h,face){ const d=norm(sub(face,at)),rx=norm(cross([0
   gl.bindTexture(gl.TEXTURE_2D,o.t); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(quad); gl.drawArrays(gl.TRIANGLE_STRIP,0,4); gl.disable(gl.BLEND); }
 function upload(){ gl.bindBuffer(gl.ARRAY_BUFFER,instBuf); gl.bufferSubData(gl.ARRAY_BUFFER,0,inst,0,count*16); }
 function scene(vp,viewScale){ gl.enable(gl.DEPTH_TEST); gl.useProgram(solid.p); gl.uniformMatrix4fv(solid.u.V,false,vp); gl.uniform1f(solid.u.S,viewScale); gl.bindVertexArray(cubeVao); gl.drawElementsInstanced(gl.TRIANGLES,cubeN,gl.UNSIGNED_SHORT,0,count); gl.bindVertexArray(null);
-  setText(sign,['GIANT RAMPAGE','Push off with your hands to move  •  Trigger: climb','GRIP: grab people, cars, tanks, helicopters, trees, buildings','Grab a building and PULL to rip it out, swing and let go to throw','Hold a person in both hands and pull apart','Punch buildings  •  Clap  •  Slam both fists on the ground','Hold A: atomic breath  •  X: roar','Right stick: turn  •  B: army on/off  •  Hold both sticks: new city'],900,460);
-  if(Math.hypot(eye[0],eye[2])<4) drawText(vp,sign,[0,1.9,-1.9],1.5,.77,eye); }
+  setText(sign,['GIANT RAMPAGE','Y: switch character (Godzilla, Octopus, Kong)','Push off with your hands to move  •  Trigger: climb','GRIP: grab people, cars, tanks, helicopters, trees, buildings','Grab a building and PULL to rip it out, swing and let go to throw','Hold a person in both hands and pull apart','Punch buildings  •  Clap  •  Slam both fists on the ground','TRIGGER while holding something: crush it','A: your character power  •  X: roar','Right stick: turn  •  B: army on/off  •  Hold both sticks: new city'],900,560);
+  if(Math.hypot(eye[0],eye[2])<4) drawText(vp,sign,[0,1.9,-1.9],1.5,.93,eye); }
 function clear(){ gl.clearColor(.64,.78,.93,1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT); }
 const I=()=>new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
 function M(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k];o[c*4+r]=s;}return o;}
@@ -481,7 +666,7 @@ const Sc=k=>{const m=I();m[0]=m[5]=m[10]=k;return m;};
 // ================= VR =================
 const HEAD_START=1.05;
 let state=newState(), yaw=0, last=0, refSpace, turnReady=true, base=null, session=null, eye=[0,1,0], btnWas={}, resetT=0;
-function reset(){ G=G0; state=newState(); yaw=0; base=null; score=0; health=100; kos=0; razed=0; spawnT=0; army.told=false; hands.forEach(h=>{h.held=null;h.pending=null;h.hist=[];}); buildCity(); rebuildColliders(); say('You are HUGE. Go wreck something.',4); }
+function reset(){ G=G0; clearPowers(); missiles=[]; state=newState(); yaw=0; base=null; score=0; health=100; kos=0; razed=0; spawnT=0; army.told=false; hands.forEach(h=>{h.held=null;h.pending=null;h.hist=[];}); buildCity(); rebuildColliders(); say('You are HUGE. Go wreck something.',4); }
 async function enterVR(){
   ac=ac||new (window.AudioContext||window.webkitAudioContext)(); ac.resume();
   if(!noiseBuf){ noiseBuf=ac.createBuffer(1,ac.sampleRate*3,ac.sampleRate); const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1; }
@@ -529,17 +714,20 @@ function xrFrame(ms,xf){
   const wrists=state.hands.map((h,i)=>h.pos?h.pos:add(state.origin,local[i]));
   handActions(dt,wrists,quats,inp,eye,state.vel,local);
   const look=rotY(fwd,yaw);
-  if(btn.A&&breath>.03) breathe(dt,add(eye,add(mul(look,.12*G),[0,-.09*G,0])),look); else if(!btn.A) breath=Math.min(1,breath+dt*.15);
+  if(btn.Y&&!btnWas.Y) setChar((who+1)%CHARS.length);
+  if(who===1&&btn.A&&!btnWas.A){ tentOn=!tentOn; if(!tentOn){ const k=who; clearPowers(); } say('Tentacles '+(tentOn?'OUT':'away'),1.5); }
+  if(who===2&&btn.A&&!btnWas.A) toggleAxe();
+  if(who===0&&btn.A&&breath>.03) breathe(dt,add(eye,add(mul(look,.12*G),[0,-.09*G,0])),look); else if(!btn.A) breath=Math.min(1,breath+dt*.15);
   if(btn.X&&!btnWas.X) roar(eye);
   if(btn.B&&!btnWas.B){ armyOn=!armyOn; if(!armyOn){tanks=[];helis=[];shells=[];hands.forEach(h=>{if(h.type==='unit')h.held=null;});} say('Army '+(armyOn?'ON':'OFF')); }
   btnWas=btn;
   resetT=sticks>=2?resetT+dt:0; if(resetT>1.5){ resetT=0; reset(); base=headLocal; return; }
-  update(dt,eye);
+  tentacles(dt,eye,yaw+headYaw); update(dt,eye);
   const arms=[0,1].map(i=>{ const sh=add(eye,mul(rotY([i?.2:-.2,-.26,.08],yaw+headYaw),G)), w=hands[i].p;
     const e=add(mul(add(sh,w),.5),mul(add(rotY([i?.12:-.12,0,.08],yaw+headYaw),[0,-.1,0]),G)); return {s:sh,e,w,q:quats[i],side:i?1:-1,closed:!!inp[i].grip}; });
-  pack(); drawHands(arms); upload();
+  pack(); drawBody(eye,yaw+headYaw); drawHands(arms); drawPowers(yaw+headYaw); upload();
   const up=Math.round(G*14);
-  setText(hud,['Destruction '+score+'   '+up+'x human size','Health '+Math.ceil(health)+'   Breath '+Math.round(breath*100)+'%   Razed '+razed+'   Tossed '+kos],640,120);
+  setText(hud,['Destruction '+score+'   '+up+'x human size',CHARS[who].name+'   Health '+Math.ceil(health)+(who===0?'   Breath '+Math.round(breath*100)+'%':'')+'   Razed '+razed+'   Tossed '+kos],640,120);
   if(msgT>0) setText(big,[msg],760,80);
   const layer=session.renderState.baseLayer; gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer); clear();
   const inv=M(T(sub(base,[0,HEAD_START,0])),M(RY(-yaw),M(Sc(1/G),T(mul(state.origin,-1)))));
